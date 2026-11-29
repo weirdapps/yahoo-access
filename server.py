@@ -404,7 +404,7 @@ def _strip_html(html: str) -> str:
 
 
 # The two helpers below give exactly the output of
-#     re.sub(r"<tag[^>]*>.*?</tag>", "", s, flags=re.DOTALL | re.IGNORECASE)
+#     re.sub(r"<tag[^>]*>.*?</tag\b[^>]*>", "", s, flags=re.DOTALL | re.IGNORECASE)
 #     re.sub(r"<[^>]+>", "", s)
 # in linear time. Those regexes rescan to the end of the input from every opener
 # that is never closed, so a sender could make one message cost minutes of CPU on
@@ -414,15 +414,16 @@ def _strip_html(html: str) -> str:
 
 def _drop_element(html: str, tag: str) -> str:
     opener = re.compile(f"<{tag}", re.IGNORECASE)
-    closer = re.compile(f"</{tag}>", re.IGNORECASE)
+    closer = re.compile(rf"</{tag}\b", re.IGNORECASE)  # "</script >" closes it too
     out, pos = [], 0
     while start := opener.search(html, pos):
         gt = html.find(">", start.end())
         end = closer.search(html, gt + 1) if gt != -1 else None
-        if end is None:  # unclosed here, so no later opener can be closed either
+        end_gt = html.find(">", end.end()) if end else -1
+        if end_gt == -1:  # unclosed here, so no later opener can be closed either
             break
         out.append(html[pos : start.start()])
-        pos = end.end()
+        pos = end_gt + 1
     out.append(html[pos:])
     return "".join(out)
 

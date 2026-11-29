@@ -9,9 +9,9 @@ import server
 
 
 def _strip_html_regex(html: str) -> str:
-    """The previous _strip_html, kept as the oracle the linear version must match."""
-    text = re.sub(r"<style[^>]*>.*?</style>", "", html, flags=re.DOTALL | re.IGNORECASE)
-    text = re.sub(r"<script[^>]*>.*?</script>", "", text, flags=re.DOTALL | re.IGNORECASE)
+    """_strip_html as plain regexes, the oracle the linear version must match."""
+    text = re.sub(r"<style[^>]*>.*?</style\b[^>]*>", "", html, flags=re.DOTALL | re.IGNORECASE)
+    text = re.sub(r"<script[^>]*>.*?</script\b[^>]*>", "", text, flags=re.DOTALL | re.IGNORECASE)
     text = re.sub(r"<br\s*/?>", "\n", text, flags=re.IGNORECASE)
     text = re.sub(r"</p>", "\n\n", text, flags=re.IGNORECASE)
     text = re.sub(r"<[^>]+>", "", text)
@@ -49,6 +49,7 @@ def test_strip_html_matches_the_regex_version(html):
 def test_strip_html_matches_the_regex_version_on_random_markup():
     tokens = ["<", ">", "<>", "/", "a", " ", "\n", "<p>", "</p>", "</P>", "<br>", "<BR />"]
     tokens += ["<style", "<STYLE media=x>", "</style>", "</Style>", "<script>", "</script>"]
+    tokens += ["</style ", "</script\n", "</SCRIPT x"]
     rng = random.Random(20261001)
     for _ in range(5000):
         html = "".join(rng.choice(tokens) for _ in range(rng.randint(0, 25)))
@@ -86,3 +87,20 @@ def test_imap_date_format():
 
 def test_guess_mime_pdf():
     assert server._guess_mime("report.pdf") == "application/pdf"
+
+
+@pytest.mark.parametrize("tag", ["script", "style"])
+@pytest.mark.parametrize("end", ["</{} >", "</{}\n>", "</{}\t\n x>", "</{}/>"])
+def test_strip_html_drops_a_block_whose_end_tag_is_not_bare(tag, end):
+    # Browsers close the block on each of these, so its text is never shown. Left in, a
+    # sender could put text in the body this server returns that no reader ever sees.
+    html = f"<p>shown</p><{tag}>hidden</{tag}x>still hidden{end.format(tag.upper())}after"
+    assert "hidden" not in server._strip_html(html)
+    assert "shown" in server._strip_html(html) and "after" in server._strip_html(html)
+
+
+@pytest.mark.parametrize("tag", ["script", "style"])
+def test_strip_html_stays_fast_on_end_tags_that_never_close(tag):
+    start = time.perf_counter()
+    server._strip_html(f"<{tag}>" * 20_000 + f"</{tag} " * 20_000)
+    assert time.perf_counter() - start < 2
