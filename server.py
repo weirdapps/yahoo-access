@@ -404,7 +404,7 @@ def _strip_html(html: str) -> str:
 
 
 # The two helpers below give exactly the output of
-#     re.sub(r"<tag[^>]*>.*?</tag\b[^>]*>", "", s, flags=re.DOTALL | re.IGNORECASE)
+#     re.sub(r"<tag[^>]*>.*?</tag(?=[\t\n\f\r />])[^>]*>", "", s, flags=DOTALL | IGNORECASE | ASCII)
 #     re.sub(r"<[^>]+>", "", s)
 # in linear time. Those regexes rescan to the end of the input from every opener
 # that is never closed, so a sender could make one message cost minutes of CPU on
@@ -413,8 +413,11 @@ def _strip_html(html: str) -> str:
 
 
 def _drop_element(html: str, tag: str) -> str:
-    opener = re.compile(f"<{tag}", re.IGNORECASE)
-    closer = re.compile(rf"</{tag}\b", re.IGNORECASE)  # "</script >" closes it too
+    # "</script >" closes the element and "</script-x>" does not: HTML ends a tag name
+    # only at whitespace, "/" or ">". ASCII, or IGNORECASE also takes "ſ" for "s".
+    flags = re.IGNORECASE | re.ASCII
+    opener = re.compile(f"<{tag}", flags)
+    closer = re.compile(rf"</{tag}(?=[\t\n\f\r />])", flags)
     out, pos = [], 0
     while start := opener.search(html, pos):
         gt = html.find(">", start.end())
